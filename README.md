@@ -46,5 +46,5 @@ Hold Alt, no prefix needed:
 | Alt+g | floating terminal |
 | Alt+/ | key hints |
 
-After the prefix: `|` and `-` split, `R` reloads the config. Windows are numbered from 1.
+The prefix is `Ctrl-a` (press it twice to send a real Ctrl-a). After the prefix: `|` and `-` split, `R` reloads the config. Windows are numbered from 1.
 All of it is in `keys.tmux.conf`; delete any line you do not want.
