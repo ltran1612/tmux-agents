@@ -46,12 +46,12 @@ The prefix is `Ctrl-a` (press it twice to send a real Ctrl-a). Every shortcut is
 | \| , - , Enter | split right, split down, split whichever way leaves bigger panes |
 | c, z, x | new window, zoom, close pane |
 | a, A | all agents, next agent needing you |
-| b | show or hide a second status line listing every session and its agents |
+| t | show or hide a second status line: every tmux session as a tab, each followed by its agents |
 | g | floating terminal |
 | S, O | save layout, open layout |
 | ? | key hints |
 | R | reload the config |
 
-Ctrl can stay held after the prefix for most lowercase letters and Enter (`keys.tmux.conf` lists them). It cannot for `a`, capitals, digits or symbols.
+Ctrl can stay held after the prefix for most lowercase letters and Enter (`keys.tmux.conf` lists them). Window numbers 1-9 work held too. It cannot for `a`, capitals or symbols.
 
 Windows are numbered from 1. Every binding, and the `prefix ?` menu, is in `keys.tmux.conf`.
