@@ -38,6 +38,7 @@ The prefix is `Ctrl-a` (press it twice to send a real Ctrl-a). Every shortcut is
 | Key | Action |
 |-----|--------|
 | h / j / k / l | move between panes |
+| Ctrl+h / j / k / l | the same without releasing Ctrl; repeatable |
 | H / J / K / L | resize the pane (repeatable) |
 | 1..9, n, p | go to a window, next, previous |
 | \| , - , Enter | split right, split down, split whichever way leaves bigger panes |
