@@ -33,18 +33,19 @@ Layouts are small text files in `~/.config/tmux-layouts`. Each `pane` line is `d
 
 ## Easier keys
 
-Hold Alt, no prefix needed:
+The prefix is `Ctrl-a` (press it twice to send a real Ctrl-a). Every shortcut is the prefix then one key:
 
 | Key | Action |
 |-----|--------|
-| Alt+h/j/k/l | move between panes |
-| Alt+Shift+h/j/k/l | resize the pane |
-| Alt+1..9, Alt+, Alt+. | go to a window, previous, next |
-| Alt+n | new pane (splits whichever way leaves bigger panes) |
-| Alt+c, Alt+z | new window, zoom |
-| Alt+a, Alt+u | all agents, next agent needing you |
-| Alt+g | floating terminal |
-| Alt+/ | key hints |
+| h / j / k / l | move between panes |
+| H / J / K / L | resize the pane (repeatable) |
+| 1..9, n, p | go to a window, next, previous |
+| \| , - , Enter | split right, split down, split whichever way leaves bigger panes |
+| c, z, x | new window, zoom, close pane |
+| a, A | all agents, next agent needing you |
+| g | floating terminal |
+| S, O | save layout, open layout |
+| ? | key hints |
+| R | reload the config |
 
-The prefix is `Ctrl-a` (press it twice to send a real Ctrl-a). After the prefix: `|` and `-` split, `R` reloads the config. Windows are numbered from 1.
-All of it is in `keys.tmux.conf`; delete any line you do not want.
+Windows are numbered from 1. All of it is in `keys.tmux.conf`.
