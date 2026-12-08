@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Wire tmux-agents into tmux, Claude Code, Codex and opencode.
+# Wire tmux-agents into tmux, Claude Code, Codex, opencode and GitHub Copilot CLI.
 #   ./install.sh              install (safe to re-run)
 #   ./install.sh --uninstall  remove everything it added
 # Each file it changes is backed up once as <file>.pre-tmux-agents.
@@ -10,6 +10,7 @@ TMUX_CONF=${TMUX_CONF:-$HOME/.tmux.conf}
 CLAUDE_SETTINGS=${CLAUDE_SETTINGS:-$HOME/.claude/settings.json}
 CODEX_CONFIG=${CODEX_CONFIG:-$HOME/.codex/config.toml}
 OPENCODE_DIR=${OPENCODE_DIR:-$HOME/.config/opencode}
+COPILOT_DIR=${COPILOT_HOME:-$HOME/.copilot}
 UNINSTALL=0; [ "${1:-}" = --uninstall ] && UNINSTALL=1
 
 backup() { [ -f "$1" ] && [ ! -e "$1.pre-tmux-agents" ] && cp -p "$1" "$1.pre-tmux-agents"; return 0; }
@@ -103,4 +104,31 @@ export const TmuxAgent = async ({ \$ }) => {
 JS
     echo "opencode: plugin written to $PLUGIN"
   fi
+fi
+
+# --- GitHub Copilot CLI -------------------------------------------------
+if command -v copilot >/dev/null 2>&1 || [ -d "$COPILOT_DIR" ]; then
+  HOOKS_FILE="$COPILOT_DIR/hooks/tmux-agent.json"
+  if [ $UNINSTALL = 1 ]; then
+    rm -f "$HOOKS_FILE"; echo "copilot:  hooks removed"
+  else
+    mkdir -p "$COPILOT_DIR/hooks"
+    hook() { printf '"%s": [{"type": "command", "bash": "%s %s copilot >/dev/null 2>&1", "timeoutSec": 5}]' "$1" "$BIN" "$2"; }
+    cat > "$HOOKS_FILE" <<JSON
+{
+  "version": 1,
+  "hooks": {
+    $(hook sessionStart "set idle"),
+    $(hook userPromptSubmitted "set working"),
+    $(hook postToolUse "set working"),
+    $(hook notification notification),
+    $(hook agentStop "set done"),
+    $(hook sessionEnd "set off")
+  }
+}
+JSON
+    echo "copilot:  hooks written to $HOOKS_FILE (restart running sessions)"
+  fi
+else
+  echo "copilot:  not installed, skipped (re-run this after installing it)"
 fi

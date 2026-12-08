@@ -22,7 +22,7 @@ Needs tmux 3.4 or newer and bash 4 or newer.
 
 Any other tool can report itself: run `tmux-agent set <working|waiting|done|idle|off> <name>` from inside its pane, while the tool is the program in the foreground. A pane sitting at a shell prompt counts as "agent gone" and is cleared, so a tool started through a wrapper script must be `exec`ed by that script.
 
-Codex only reports the end of a turn, so it shows ✔ and ○ but never ● or ▲.
+`install.sh` sets this up for Claude Code, Codex, opencode and GitHub Copilot CLI, whichever are installed. Codex only reports the end of a turn, so it shows ✔ and ○ but never ● or ▲.
 
 ## Floating terminal and saved layouts
 

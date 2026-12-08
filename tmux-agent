@@ -5,6 +5,7 @@
 # dies with the pane and needs no files or daemons.
 #
 #   tmux-agent set <working|waiting|done|idle|off> [name]   called by agent hooks
+#   tmux-agent notification [name]                           same, for a catch-all notification hook
 #   tmux-agent list                                          plain-text table
 #   tmux-agent menu [client]                                 pick an agent to jump to
 #   tmux-agent next [client]                                 jump to the next agent needing you
@@ -105,6 +106,18 @@ set_state() {
   refresh
 }
 
+# For agents with one notification hook covering many kinds (Copilot): the hook's
+# JSON arrives on stdin, and only a request for the user's input counts as waiting.
+notification() {
+  local payload=''
+  [ -t 0 ] || payload=$(timeout 1 cat 2>/dev/null)
+  case $payload in
+    *permission_prompt*|*elicitation_dialog*) ;;
+    *notification_type*) return 0 ;;   # some other kind, e.g. a background shell finishing
+  esac
+  set_state waiting "$@"
+}
+
 seen() {
   local pane=${1:-${TMUX_PANE:-}} state cmd name
   [ -n "$pane" ] || exit 0
@@ -155,15 +168,16 @@ next() {
 
 cmd=${1:-list}
 [ $# -gt 0 ] && shift
-# Hooks (set, seen) check for the server as they go; the rest need one up front.
-case $cmd in set|seen) ;; *) tmux has-session 2>/dev/null || exit 0 ;; esac
+# Hooks (set, seen, notification) check for the server as they go; the rest need one up front.
+case $cmd in set|seen|notification) ;; *) tmux has-session 2>/dev/null || exit 0 ;; esac
 case $cmd in
   set)     set_state "$@" ;;
+  notification) notification "$@" ;;
   seen)    seen "$@" ;;
   refresh) refresh ;;
   list)    list ;;
   menu)    menu "$@" ;;
   next)    next "$@" ;;
-  *)       echo "usage: tmux-agent {set <state> [name]|list|menu|next|seen|refresh}" >&2 ;;
+  *)       echo "usage: tmux-agent {set <state> [name]|notification [name]|list|menu|next|seen|refresh}" >&2 ;;
 esac
 exit 0
