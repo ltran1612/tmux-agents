@@ -46,6 +46,7 @@ The prefix is `Ctrl-a` (press it twice to send a real Ctrl-a). Every shortcut is
 | \| , - , Enter | split right, split down, split whichever way leaves bigger panes |
 | c, z, x | new window, zoom, close pane |
 | a, A | all agents, next agent needing you |
+| b | show or hide a second status line listing every session and its agents |
 | g | floating terminal |
 | S, O | save layout, open layout |
 | ? | key hints |
