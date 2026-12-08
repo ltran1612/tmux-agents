@@ -34,7 +34,8 @@ else
   echo "$SOURCE_LINE" >> "$TMUX_CONF"
 fi
 if [ $UNINSTALL = 0 ]; then
-  tmux source-file "$DIR/agents.tmux.conf" 2>/dev/null && echo "tmux:     loaded into the running server" || echo "tmux:     will load when tmux next starts"
+  # Reload the whole file, not just ours, so settings placed after our line still win.
+  tmux source-file "$TMUX_CONF" 2>/dev/null && echo "tmux:     loaded into the running server" || echo "tmux:     will load when tmux next starts"
 else
   echo "tmux:     removed from $TMUX_CONF (restart tmux to drop the live settings)"
 fi
