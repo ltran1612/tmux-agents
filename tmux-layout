@@ -100,6 +100,6 @@ case $cmd in
   menu) menu "$@" ;;
   list) ls -1 "$DIR" ;;
   rm)   rm -f "$DIR/$(clean "${1:-}")" ;;
-  *)    echo "usage: tmux-layout {save <name> [--session]|load <name>|list|rm <name>|menu}" >&2 ;;
+  *)    echo "usage: tmux-layout {save <name> [window-id | --session [id]] | load <name> [session-id] | list | rm <name> | menu [client] [session-id]}" >&2 ;;
 esac
 exit 0

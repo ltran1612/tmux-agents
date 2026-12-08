@@ -13,13 +13,17 @@ OPENCODE_DIR=${OPENCODE_DIR:-$HOME/.config/opencode}
 UNINSTALL=0; [ "${1:-}" = --uninstall ] && UNINSTALL=1
 
 backup() { [ -f "$1" ] && [ ! -e "$1.pre-tmux-agents" ] && cp -p "$1" "$1.pre-tmux-agents"; return 0; }
+# Put <file>.tmp in place of <file>, keeping the file's own permissions and links.
+replace() { cat "$1.tmp" > "$1" && rm "$1.tmp"; }
 
 # --- tmux ---------------------------------------------------------------
-SOURCE_LINE="source-file $DIR/agents.tmux.conf"
 touch "$TMUX_CONF"; backup "$TMUX_CONF"
-grep -vF "agents.tmux.conf" "$TMUX_CONF" > "$TMUX_CONF.tmp" || true
-[ $UNINSTALL = 0 ] && echo "$SOURCE_LINE" >> "$TMUX_CONF.tmp"
-cat "$TMUX_CONF.tmp" > "$TMUX_CONF"; rm "$TMUX_CONF.tmp"
+if [ $UNINSTALL = 1 ]; then
+  grep -vF "agents.tmux.conf" "$TMUX_CONF" > "$TMUX_CONF.tmp" || true
+  replace "$TMUX_CONF"
+elif ! grep -qF "agents.tmux.conf" "$TMUX_CONF"; then   # keep its place if already there
+  echo "source-file $DIR/agents.tmux.conf" >> "$TMUX_CONF"
+fi
 if [ $UNINSTALL = 0 ]; then
   tmux source-file "$DIR/agents.tmux.conf" 2>/dev/null && echo "tmux:     loaded into the running server" || echo "tmux:     will load when tmux next starts"
 else
@@ -35,19 +39,18 @@ if command -v claude >/dev/null 2>&1 || [ -f "$CLAUDE_SETTINGS" ]; then
     backup "$CLAUDE_SETTINGS"
     # event:matcher:state
     HOOKS='SessionStart::idle UserPromptSubmit::working PostToolUse::working Notification:permission_prompt|elicitation_dialog:waiting Stop::done SessionEnd::off'
-    [ $UNINSTALL = 1 ] && ADD=false || ADD=true
-    jq --arg bin "$BIN" --arg spec "$HOOKS" --argjson add "$ADD" '
+    jq --arg bin "$BIN" --arg spec "$HOOKS" --argjson remove "$UNINSTALL" '
       def ours: any(.hooks[]?; (.command // "") | contains("tmux-agent set "));
       reduce ($spec | split(" ")[] | split(":")) as [$ev, $m, $state] (.;
         .hooks[$ev] = ((.hooks[$ev] // []) | map(select(ours | not)))
-        | if $add then
+        | if $remove == 0 then
             .hooks[$ev] += [ (if $m == "" then {} else {matcher: $m} end)
               + {hooks: [{type: "command", command: "\($bin) set \($state) claude >/dev/null 2>&1"}]} ]
           else . end
         | if .hooks[$ev] == [] then del(.hooks[$ev]) else . end)
       | if .hooks == {} then del(.hooks) else . end
     ' "$CLAUDE_SETTINGS" > "$CLAUDE_SETTINGS.tmp"
-    cat "$CLAUDE_SETTINGS.tmp" > "$CLAUDE_SETTINGS"; rm "$CLAUDE_SETTINGS.tmp"
+    replace "$CLAUDE_SETTINGS"
     [ $UNINSTALL = 0 ] && echo "claude:   hooks added to $CLAUDE_SETTINGS (restart running sessions)" || echo "claude:   hooks removed"
   fi
 fi
@@ -57,15 +60,15 @@ if [ -f "$CODEX_CONFIG" ]; then
   backup "$CODEX_CONFIG"
   grep -v 'tmux-agent' "$CODEX_CONFIG" > "$CODEX_CONFIG.tmp" || true
   if [ $UNINSTALL = 1 ]; then
-    cat "$CODEX_CONFIG.tmp" > "$CODEX_CONFIG"; echo "codex:    notify removed"
+    replace "$CODEX_CONFIG"; echo "codex:    notify removed"
   elif grep -qE '^[[:space:]]*notify[[:space:]]*=' "$CODEX_CONFIG.tmp"; then
+    rm "$CODEX_CONFIG.tmp"
     echo "codex:    skipped, $CODEX_CONFIG already has a notify command"
   else
-    { echo "notify = [\"$BIN\", \"set\", \"done\", \"codex\"]"; cat "$CODEX_CONFIG.tmp"; } > "$CODEX_CONFIG.tmp2"
-    cat "$CODEX_CONFIG.tmp2" > "$CODEX_CONFIG"; rm "$CODEX_CONFIG.tmp2"
+    { echo "notify = [\"$BIN\", \"set\", \"done\", \"codex\"]"; cat "$CODEX_CONFIG.tmp"; } > "$CODEX_CONFIG"
+    rm "$CODEX_CONFIG.tmp"
     echo "codex:    notify added to $CODEX_CONFIG"
   fi
-  rm -f "$CODEX_CONFIG.tmp"
 fi
 
 # --- opencode -----------------------------------------------------------
