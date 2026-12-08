@@ -2,6 +2,8 @@
 
 See what every AI agent in tmux is doing, and get told when one needs you.
 
+Needs tmux 3.4 or newer and bash 4 or newer.
+
     ./install.sh              # safe to re-run
     ./install.sh --uninstall
 
@@ -18,7 +20,7 @@ See what every AI agent in tmux is doing, and get told when one needs you.
 - When an agent starts waiting or finishes and you are not looking at its pane, you get a desktop notification and a message in tmux.
 - `tmux-agent list` prints the same table in a shell.
 
-Any other tool can report itself: run `tmux-agent set <working|waiting|done|idle|off> <name>` from inside its pane.
+Any other tool can report itself: run `tmux-agent set <working|waiting|done|idle|off> <name>` from inside its pane, while the tool is the program in the foreground. A pane sitting at a shell prompt counts as "agent gone" and is cleared, so a tool started through a wrapper script must be `exec`ed by that script.
 
 Codex only reports the end of a turn, so it shows ✔ and ○ but never ● or ▲.
 

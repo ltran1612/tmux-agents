@@ -20,6 +20,8 @@ say() { tmux display-message "$1" 2>/dev/null || echo "$1"; }
 
 save() {
   local name w wins path cmd
+  # --asked: the name was typed at the prefix S prompt and is waiting in a tmux option.
+  [ "${1:-}" = --asked ] && set -- "$(tmux show -gv @layout_name 2>/dev/null)" "${@:2}"
   name=$(clean "${1:-}")
   [ -n "$name" ] || { say "tmux-layout: give the layout a name"; return; }
   if [ "${2:-}" = --session ]; then

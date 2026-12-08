@@ -17,12 +17,20 @@ backup() { [ -f "$1" ] && [ ! -e "$1.pre-tmux-agents" ] && cp -p "$1" "$1.pre-tm
 replace() { cat "$1.tmp" > "$1" && rm "$1.tmp"; }
 
 # --- tmux ---------------------------------------------------------------
+SOURCE_LINE="source-file $DIR/agents.tmux.conf"
+OURS='^source-file .*/agents[.]tmux[.]conf$'   # our line, whatever path it was installed from
 touch "$TMUX_CONF"; backup "$TMUX_CONF"
 if [ $UNINSTALL = 1 ]; then
-  grep -vF "agents.tmux.conf" "$TMUX_CONF" > "$TMUX_CONF.tmp" || true
+  grep -v "$OURS" "$TMUX_CONF" > "$TMUX_CONF.tmp" || true
   replace "$TMUX_CONF"
-elif ! grep -qF "agents.tmux.conf" "$TMUX_CONF"; then   # keep its place if already there
-  echo "source-file $DIR/agents.tmux.conf" >> "$TMUX_CONF"
+elif grep -q "$OURS" "$TMUX_CONF"; then
+  # Already there: fix the path if the repo moved, but keep the line where it is,
+  # so settings placed after it still win.
+  awk -v ours="$OURS" -v line="$SOURCE_LINE" '$0 ~ ours { print line; next } { print }' "$TMUX_CONF" > "$TMUX_CONF.tmp"
+  replace "$TMUX_CONF"
+else
+  [ -s "$TMUX_CONF" ] && [ -n "$(tail -c1 "$TMUX_CONF")" ] && echo >> "$TMUX_CONF"   # no final newline
+  echo "$SOURCE_LINE" >> "$TMUX_CONF"
 fi
 if [ $UNINSTALL = 0 ]; then
   tmux source-file "$DIR/agents.tmux.conf" 2>/dev/null && echo "tmux:     loaded into the running server" || echo "tmux:     will load when tmux next starts"

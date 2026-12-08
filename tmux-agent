@@ -106,12 +106,15 @@ set_state() {
 }
 
 seen() {
-  local pane=${1:-${TMUX_PANE:-}} cur
+  local pane=${1:-${TMUX_PANE:-}} state cmd name
   [ -n "$pane" ] || exit 0
-  cur=$(tmux display -p -t "$pane" '#{@agent_state}|#{@agent_name}' 2>/dev/null)
-  [ "${cur%%|*}" = done ] || return 0
-  put_state "$pane" idle "${cur#*|}"
-  refresh
+  IFS='|' read -r state cmd name < <(tmux display -p -t "$pane" '#{@agent_state}|#{pane_current_command}|#{@agent_name}' 2>/dev/null)
+  if [ "$state" = done ]; then
+    put_state "$pane" idle "$name"
+  elif [ -z "$state" ] || ! [[ $cmd =~ $SHELLS ]]; then
+    return 0   # nothing to update; the usual case, so stop after one tmux call
+  fi
+  refresh      # also drops this pane's agent if it has exited
 }
 
 list() {
@@ -152,6 +155,8 @@ next() {
 
 cmd=${1:-list}
 [ $# -gt 0 ] && shift
+# Hooks (set, seen) check for the server as they go; the rest need one up front.
+case $cmd in set|seen) ;; *) tmux has-session 2>/dev/null || exit 0 ;; esac
 case $cmd in
   set)     set_state "$@" ;;
   seen)    seen "$@" ;;
