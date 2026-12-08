@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Wire tmux-agents into tmux, Claude Code, Codex and opencode.
+#   ./install.sh              install (safe to re-run)
+#   ./install.sh --uninstall  remove everything it added
+# Each file it changes is backed up once as <file>.pre-tmux-agents.
+set -euo pipefail
+DIR=$(cd "$(dirname "$0")" && pwd)
+BIN="$DIR/tmux-agent"
+TMUX_CONF=${TMUX_CONF:-$HOME/.tmux.conf}
+CLAUDE_SETTINGS=${CLAUDE_SETTINGS:-$HOME/.claude/settings.json}
+CODEX_CONFIG=${CODEX_CONFIG:-$HOME/.codex/config.toml}
+OPENCODE_DIR=${OPENCODE_DIR:-$HOME/.config/opencode}
+UNINSTALL=0; [ "${1:-}" = --uninstall ] && UNINSTALL=1
+
+backup() { [ -f "$1" ] && [ ! -e "$1.pre-tmux-agents" ] && cp -p "$1" "$1.pre-tmux-agents"; return 0; }
+
+# --- tmux ---------------------------------------------------------------
+SOURCE_LINE="source-file $DIR/agents.tmux.conf"
+touch "$TMUX_CONF"; backup "$TMUX_CONF"
+grep -vF "agents.tmux.conf" "$TMUX_CONF" > "$TMUX_CONF.tmp" || true
+[ $UNINSTALL = 0 ] && echo "$SOURCE_LINE" >> "$TMUX_CONF.tmp"
+cat "$TMUX_CONF.tmp" > "$TMUX_CONF"; rm "$TMUX_CONF.tmp"
+if [ $UNINSTALL = 0 ]; then
+  tmux source-file "$DIR/agents.tmux.conf" 2>/dev/null && echo "tmux:     loaded into the running server" || echo "tmux:     will load when tmux next starts"
+else
+  echo "tmux:     removed from $TMUX_CONF (restart tmux to drop the live settings)"
+fi
+
+# --- Claude Code --------------------------------------------------------
+if command -v claude >/dev/null 2>&1 || [ -f "$CLAUDE_SETTINGS" ]; then
+  if ! command -v jq >/dev/null 2>&1; then
+    echo "claude:   skipped, jq is not installed"
+  else
+    mkdir -p "$(dirname "$CLAUDE_SETTINGS")"; [ -f "$CLAUDE_SETTINGS" ] || echo '{}' > "$CLAUDE_SETTINGS"
+    backup "$CLAUDE_SETTINGS"
+    # event:matcher:state
+    HOOKS='SessionStart::idle UserPromptSubmit::working PostToolUse::working Notification:permission_prompt|elicitation_dialog:waiting Stop::done SessionEnd::off'
+    [ $UNINSTALL = 1 ] && ADD=false || ADD=true
+    jq --arg bin "$BIN" --arg spec "$HOOKS" --argjson add "$ADD" '
+      def ours: any(.hooks[]?; (.command // "") | contains("tmux-agent set "));
+      reduce ($spec | split(" ")[] | split(":")) as [$ev, $m, $state] (.;
+        .hooks[$ev] = ((.hooks[$ev] // []) | map(select(ours | not)))
+        | if $add then
+            .hooks[$ev] += [ (if $m == "" then {} else {matcher: $m} end)
+              + {hooks: [{type: "command", command: "\($bin) set \($state) claude >/dev/null 2>&1"}]} ]
+          else . end
+        | if .hooks[$ev] == [] then del(.hooks[$ev]) else . end)
+      | if .hooks == {} then del(.hooks) else . end
+    ' "$CLAUDE_SETTINGS" > "$CLAUDE_SETTINGS.tmp"
+    cat "$CLAUDE_SETTINGS.tmp" > "$CLAUDE_SETTINGS"; rm "$CLAUDE_SETTINGS.tmp"
+    [ $UNINSTALL = 0 ] && echo "claude:   hooks added to $CLAUDE_SETTINGS (restart running sessions)" || echo "claude:   hooks removed"
+  fi
+fi
+
+# --- Codex (only reports end of turn) -----------------------------------
+if [ -f "$CODEX_CONFIG" ]; then
+  backup "$CODEX_CONFIG"
+  grep -v 'tmux-agent' "$CODEX_CONFIG" > "$CODEX_CONFIG.tmp" || true
+  if [ $UNINSTALL = 1 ]; then
+    cat "$CODEX_CONFIG.tmp" > "$CODEX_CONFIG"; echo "codex:    notify removed"
+  elif grep -qE '^[[:space:]]*notify[[:space:]]*=' "$CODEX_CONFIG.tmp"; then
+    echo "codex:    skipped, $CODEX_CONFIG already has a notify command"
+  else
+    { echo "notify = [\"$BIN\", \"set\", \"done\", \"codex\"]"; cat "$CODEX_CONFIG.tmp"; } > "$CODEX_CONFIG.tmp2"
+    cat "$CODEX_CONFIG.tmp2" > "$CODEX_CONFIG"; rm "$CODEX_CONFIG.tmp2"
+    echo "codex:    notify added to $CODEX_CONFIG"
+  fi
+  rm -f "$CODEX_CONFIG.tmp"
+fi
+
+# --- opencode -----------------------------------------------------------
+if [ -d "$OPENCODE_DIR" ]; then
+  PLUGIN="$OPENCODE_DIR/plugins/tmux-agent.js"
+  if [ $UNINSTALL = 1 ]; then
+    rm -f "$PLUGIN"; echo "opencode: plugin removed"
+  else
+    mkdir -p "$OPENCODE_DIR/plugins"
+    cat > "$PLUGIN" <<JS
+// Installed by tmux-agents. Reports opencode's state to tmux.
+export const TmuxAgent = async ({ \$ }) => {
+  const set = (state) => \$\`$BIN set \${state} opencode\`.quiet().nothrow()
+  return {
+    event: async ({ event }) => {
+      const t = event.type
+      if (t === "session.idle") await set("done")
+      else if (t === "permission.asked" || t === "permission.updated") await set("waiting")
+      else if (t === "permission.replied") await set("working")
+      else if (t === "session.status" && event.properties?.status?.type === "busy") await set("working")
+    },
+  }
+}
+JS
+    echo "opencode: plugin written to $PLUGIN"
+  fi
+fi
