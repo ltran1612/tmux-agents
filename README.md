@@ -49,4 +49,6 @@ The prefix is `Ctrl-a` (press it twice to send a real Ctrl-a). Every shortcut is
 | ? | key hints |
 | R | reload the config |
 
+Ctrl can stay held after the prefix for the lowercase letters `h j k l c n p z x o w d g` and for Enter. It cannot for `a`, capitals, digits or symbols.
+
 Windows are numbered from 1. All of it is in `keys.tmux.conf`.
