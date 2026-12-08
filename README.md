@@ -2,7 +2,7 @@
 
 See what every AI agent in tmux is doing, and get told when one needs you.
 
-Needs tmux 3.4 or newer and bash 4 or newer.
+Needs tmux 3.4 or newer and bash 4 or newer; the installer also needs `jq`.
 
     ./install.sh              # safe to re-run
     ./install.sh --uninstall

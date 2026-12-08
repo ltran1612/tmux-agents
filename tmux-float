@@ -2,14 +2,15 @@
 # tmux-float <client> <session-name> <directory> — toggle that session's floating terminal.
 # The terminal is its own hidden session, so it survives being closed.
 set -u
-if [[ ${2:-} == _float_* ]]; then   # pressed from inside the floating terminal: hide it
-  tmux detach-client -t "$1"
+client=$1 session=${2:-main} dir=${3:-$HOME}
+if [[ $session == _float_* ]]; then   # pressed from inside the floating terminal: hide it
+  tmux detach-client -t "$client"
   exit 0
 fi
-name="_float_$(printf '%s' "${2:-main}" | tr -c 'A-Za-z0-9' '_')"
+name=_float_${session//[^A-Za-z0-9]/_}
 if ! tmux has-session -t "=$name" 2>/dev/null; then
-  tmux new-session -d -s "$name" -c "${3:-$HOME}" \; set -t "$name:" status off
+  tmux new-session -d -s "$name" -c "$dir" \; set -t "$name:" status off
 fi
 sock=$(tmux display -p '#{socket_path}')
-tmux display-popup -c "$1" -E -w 80% -h 75% "env -u TMUX tmux -S '$sock' attach-session -t '=$name'"
+tmux display-popup -c "$client" -E -w 80% -h 75% "env -u TMUX tmux -S '$sock' attach-session -t '=$name'"
 exit 0

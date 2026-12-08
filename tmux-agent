@@ -6,22 +6,25 @@
 #
 #   tmux-agent set <working|waiting|done|idle|off> [name]   called by agent hooks
 #   tmux-agent notification [name]                           same, for a catch-all notification hook
+#   tmux-agent seen [pane]                                   mark a finished agent as looked at
+#   tmux-agent refresh                                       recount, drop dead agents
 #   tmux-agent list                                          plain-text table
 #   tmux-agent menu [client]                                 pick an agent to jump to
 #   tmux-agent next [client]                                 jump to the next agent needing you
-#   tmux-agent seen [pane]                                   mark a finished agent as looked at
-#   tmux-agent refresh                                       recount, drop dead agents
 set -u
 command -v tmux >/dev/null 2>&1 || exit 0
 
+# pane_current_command when nothing but a shell is running (leading - = login shell).
 SHELLS='^-?(ba|z|fi|da|k|c|tc)?sh$'
 
-# The states, most urgent first, and how each one is drawn.
+# The states, most urgent first, how each is drawn, and what to announce for
+# the two that need the user.
 STATES='waiting done working idle'
 declare -A STYLE=([waiting]='fg=colour203,bold' [done]='fg=colour114' [working]='fg=colour75' [idle]='fg=colour245')
 declare -A GLYPH=([waiting]='▲' [done]='✔' [working]='●' [idle]='○')
+declare -A HEAD=([waiting]='needs your input' [done]='finished')
 
-badge() { printf '#[%s]%s#[default]' "${STYLE[$1]}" "${GLYPH[$1]}"; }
+badge() { printf '#[%s]%s%s#[default]' "${STYLE[$1]}" "${GLYPH[$1]}" "${2:-}"; }   # state [suffix]
 
 # id|state|name|command|location|title   (only panes that have an agent)
 agents() {
@@ -37,7 +40,10 @@ agents_sorted() {
     END { for (i = 1; i <= n; i++) for (r = 1; r <= NR; r++) if (st[r] == o[i]) print line[r] }'
 }
 
-put_state() { # pane state name
+# The shortcut key for the next row of a menu whose rows are (name, key, command): 1-9, then none.
+next_key() { local n=$(($# / 3 + 1)); [ "$n" -le 9 ] && echo "$n"; }
+
+mark_pane() { # pane state name
   tmux set -p -t "$1" @agent_state "$2" \; set -p -t "$1" @agent_name "$3" \; set -p -t "$1" @agent_badge "$(badge "$2")"
 }
 
@@ -45,22 +51,19 @@ clear_pane() {
   tmux set -pu -t "$1" @agent_state \; set -pu -t "$1" @agent_name \; set -pu -t "$1" @agent_badge 2>/dev/null
 }
 
-# Recount the totals shown in the status bar (setting the option redraws it).
+# Recount the totals shown in the status bar (setting the option redraws it),
+# dropping agents that exited without reporting it: a crash, or Codex, which has
+# no exit hook. Their pane is back at a shell prompt.
 refresh() {
-  local id state name cmd rest s st
+  local id state name cmd rest summary=''
   local -A count=()
   while IFS='|' read -r id state name cmd rest; do
-    [ -n "$id" ] || continue
-    # Fallback for agents that exit without reporting it (a crash, or Codex, which
-    # has no exit hook): the pane is back at a shell prompt.
-    if [[ $cmd =~ $SHELLS ]]; then clear_pane "$id"; continue; fi
-    count[$state]=$((${count[$state]:-0} + 1))
+    if [[ $cmd =~ $SHELLS ]]; then clear_pane "$id"; else ((count[$state]++)); fi
   done < <(agents)
-  s=''
-  for st in $STATES; do
-    [ -n "${count[$st]:-}" ] && s+="#[${STYLE[$st]}]${GLYPH[$st]} ${count[$st]}#[default] "
+  for state in $STATES; do
+    [ -n "${count[$state]:-}" ] && summary+="$(badge "$state" " ${count[$state]}") "
   done
-  tmux set -g @agent_summary "$s"
+  tmux set -g @agent_summary "$summary"
 }
 
 # Is some focused terminal showing this pane right now?
@@ -69,15 +72,10 @@ watched() {
 }
 
 notify() { # pane name state
-  local where title head c
-  where=$(tmux display -p -t "$1" '#{session_name}:#{window_index}|#{pane_title}')
-  title=${where#*|}; where=${where%%|*}
-  case $3 in
-    waiting) head="$2 needs your input" ;;
-    *)       head="$2 finished" ;;
-  esac
-  tmux list-clients -F '#{client_name}' 2>/dev/null | while read -r c; do
-    tmux display-message -c "$c" -d 4000 "$head — $where" 2>/dev/null
+  local where title head="$2 ${HEAD[$3]}" client
+  IFS='|' read -r where title < <(tmux display -p -t "$1" '#{session_name}:#{window_index}|#{pane_title}')
+  tmux list-clients -F '#{client_name}' 2>/dev/null | while read -r client; do
+    tmux display-message -c "$client" -d 4000 "$head — $where" 2>/dev/null
   done
   if command -v notify-send >/dev/null 2>&1; then
     (timeout 3 notify-send -a tmux-agents -i utilities-terminal "$head" "$where  $title" >/dev/null 2>&1 &)
@@ -86,23 +84,20 @@ notify() { # pane name state
 
 set_state() {
   local state=${1:-} name=${2:-agent} pane=${TMUX_PANE:-} prev
-  [ -n "$pane" ] || exit 0
-  case $state in
-    off) clear_pane "$pane"; refresh; return ;;
-    working|waiting|done|idle) ;;
-    *) echo "tmux-agent: unknown state '$state'" >&2; exit 0 ;;
-  esac
-  prev=$(tmux display -p -t "$pane" '#{@agent_state}|#{@agent_name}' 2>/dev/null) || exit 0
+  [ -n "$pane" ] || return
+  if [ "$state" = off ]; then clear_pane "$pane"; refresh; return; fi
+  [ -n "${GLYPH[$state]:-}" ] || { echo "tmux-agent: unknown state '$state'" >&2; return; }
+
+  prev=$(tmux display -p -t "$pane" '#{@agent_state}|#{@agent_name}' 2>/dev/null) || return
   [ "$prev" = "$state|$name" ] && return   # hooks repeat the same state constantly
-  prev=${prev%%|*}
-  if [ "$state" != "$prev" ] && { [ "$state" = waiting ] || [ "$state" = done ]; }; then
-    if watched "$pane"; then
-      [ "$state" = done ] && state=idle   # you saw it finish; nothing to flag
-    else
-      notify "$pane" "$name" "$state"
+
+  # Entering a state that needs the user: tell them, unless they are looking at it.
+  if [ -n "${HEAD[$state]:-}" ] && [ "$state" != "${prev%%|*}" ]; then
+    if ! watched "$pane"; then notify "$pane" "$name" "$state"
+    elif [ "$state" = done ]; then state=idle   # they saw it finish; nothing to flag
     fi
   fi
-  put_state "$pane" "$state" "$name"
+  mark_pane "$pane" "$state" "$name"
   refresh
 }
 
@@ -113,71 +108,62 @@ notification() {
   [ -t 0 ] || payload=$(timeout 1 cat 2>/dev/null)
   case $payload in
     *permission_prompt*|*elicitation_dialog*) ;;
-    *notification_type*) return 0 ;;   # some other kind, e.g. a background shell finishing
+    *notification_type*) return ;;   # some other kind, e.g. a background shell finishing
   esac
   set_state waiting "$@"
 }
 
 seen() {
   local pane=${1:-${TMUX_PANE:-}} state cmd name
-  [ -n "$pane" ] || exit 0
+  [ -n "$pane" ] || return
   IFS='|' read -r state cmd name < <(tmux display -p -t "$pane" '#{@agent_state}|#{pane_current_command}|#{@agent_name}' 2>/dev/null)
-  if [ "$state" = done ]; then
-    put_state "$pane" idle "$name"
-  elif [ -z "$state" ] || ! [[ $cmd =~ $SHELLS ]]; then
-    return 0   # nothing to update; the usual case, so stop after one tmux call
-  fi
-  refresh      # also drops this pane's agent if it has exited
+  case $state in
+    '')   ;;                                    # no agent here: the usual case, one tmux call
+    done) mark_pane "$pane" idle "$name"; refresh ;;
+    *)    [[ $cmd =~ $SHELLS ]] && refresh ;;   # the agent exited without reporting it
+  esac
 }
 
 list() {
   local id state name cmd loc title
   refresh
   while IFS='|' read -r id state name cmd loc title; do
-    [ -n "$id" ] && printf '%-8s %-9s %-12s %s\n' "$state" "$name" "$loc" "$title"
+    printf '%-8s %-9s %-12s %s\n' "$state" "$name" "$loc" "$title"
   done < <(agents_sorted)
 }
 
 menu() {
-  local client=${1:-} id state name cmd loc title n=0 key args=()
+  local client=(${1:+-c "$1"}) id state name cmd loc title label items=()
   refresh
   while IFS='|' read -r id state name cmd loc title; do
-    [ -n "$id" ] || continue
-    n=$((n + 1))
-    key=''; [ "$n" -le 9 ] && key=$n
     title=${title:0:50}
-    args+=("$(badge "$state") $(printf '%-8s %-9s %-10s' "$state" "$name" "$loc") ${title//#/##}" "$key" "switch-client -t '$id'")
+    printf -v label '%s %-8s %-9s %-12s %s' "$(badge "$state")" "$state" "$name" "$loc" "${title//#/##}"
+    items+=("$label" "$(next_key "${items[@]}")" "switch-client -t '$id'")
   done < <(agents_sorted)
-  if [ "$n" -eq 0 ]; then
-    tmux display-message ${client:+-c "$client"} "No agents running"
-    return
+  if [ ${#items[@]} -eq 0 ]; then
+    tmux display-message "${client[@]}" "No agents running"
+  else
+    tmux display-menu "${client[@]}" -T '#[align=centre] Agents ' -x C -y C "${items[@]}"
   fi
-  tmux display-menu ${client:+-c "$client"} -T '#[align=centre] Agents ' -x C -y C "${args[@]}"
 }
 
 next() {
-  local client=${1:-} id
+  local client=(${1:+-c "$1"}) id state rest
   refresh
-  id=$(agents_sorted | awk -F'|' '$2 == "waiting" || $2 == "done" { print $1; exit }')
-  if [ -z "$id" ]; then
-    tmux display-message ${client:+-c "$client"} "No agent needs you"
-    return
+  IFS='|' read -r id state rest < <(agents_sorted)   # the most urgent agent, if any
+  if [ -n "${HEAD[${state:-idle}]:-}" ]; then
+    tmux switch-client "${client[@]}" -t "$id"
+  else
+    tmux display-message "${client[@]}" "No agent needs you"
   fi
-  tmux switch-client ${client:+-c "$client"} -t "$id"
 }
 
 cmd=${1:-list}
 [ $# -gt 0 ] && shift
-# Hooks (set, seen, notification) check for the server as they go; the rest need one up front.
-case $cmd in set|seen|notification) ;; *) tmux has-session 2>/dev/null || exit 0 ;; esac
 case $cmd in
-  set)     set_state "$@" ;;
-  notification) notification "$@" ;;
-  seen)    seen "$@" ;;
-  refresh) refresh ;;
-  list)    list ;;
-  menu)    menu "$@" ;;
-  next)    next "$@" ;;
-  *)       echo "usage: tmux-agent {set <state> [name]|notification [name]|list|menu|next|seen|refresh}" >&2 ;;
+  set)                    set_state "$@" ;;
+  notification|seen)      "$cmd" "$@" ;;
+  refresh|list|menu|next) tmux has-session 2>/dev/null && "$cmd" "$@" ;;   # the hooks above check as they go
+  *) echo "usage: tmux-agent {set <state> [name] | notification [name] | seen [pane] | refresh | list | menu [client] | next [client]}" >&2 ;;
 esac
 exit 0

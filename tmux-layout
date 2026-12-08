@@ -3,6 +3,7 @@
 #
 #   tmux-layout save <name> [window-id]        save one window (default: current)
 #   tmux-layout save <name> --session [id]     save every window of a session
+#   tmux-layout save --asked [window-id]       same, with the name typed at the prefix S prompt
 #   tmux-layout load <name> [session-id]       reopen it as new window(s)
 #   tmux-layout list | rm <name> | menu [client] [session-id]
 #
@@ -12,17 +13,20 @@
 #   pane <directory>|<command to start, may be empty>
 set -u
 DIR=${TMUX_LAYOUT_DIR:-$HOME/.config/tmux-layouts}
+# pane_current_command when nothing but a shell is running (leading - = login shell).
 SHELLS='^-?(ba|z|fi|da|k|c|tc)?sh$'
 mkdir -p "$DIR"
 
-clean() { printf '%s' "$1" | tr -c 'A-Za-z0-9_.-' '_'; }
+clean() { printf '%s' "${1//[^A-Za-z0-9_.-]/_}"; }   # a safe file name
 say() { tmux display-message "$1" 2>/dev/null || echo "$1"; }
+# The shortcut key for the next row of a menu whose rows are (name, key, command): 1-9, then none.
+next_key() { local n=$(($# / 3 + 1)); [ "$n" -le 9 ] && echo "$n"; }
 
 save() {
-  local name w wins path cmd
-  # --asked: the name was typed at the prefix S prompt and is waiting in a tmux option.
-  [ "${1:-}" = --asked ] && set -- "$(tmux show -gv @layout_name 2>/dev/null)" "${@:2}"
-  name=$(clean "${1:-}")
+  local name=${1:-} w wins
+  # The prompt hands the typed name over in a tmux option, never on a command line.
+  [ "$name" = --asked ] && name=$(tmux show -gv @layout_name 2>/dev/null)
+  name=$(clean "$name")
   [ -n "$name" ] || { say "tmux-layout: give the layout a name"; return; }
   if [ "${2:-}" = --session ]; then
     wins=$(tmux list-windows ${3:+-t "$3"} -F '#{window_id}')
@@ -30,34 +34,30 @@ save() {
     wins=${2:-$(tmux display -p '#{window_id}')}
   fi
   for w in $wins; do
-    echo "window $(tmux display -p -t "$w" '#{?automatic-rename,,#{window_name}}')"
-    echo "layout $(tmux display -p -t "$w" '#{window_layout}')"
-    tmux list-panes -t "$w" -F '#{pane_current_command}|#{pane_current_path}' |
-      while IFS='|' read -r cmd path; do
-        [[ $cmd =~ $SHELLS ]] && cmd=''
-        echo "pane $path|$cmd"
-      done
+    tmux display -p -t "$w" $'window #{?automatic-rename,,#{window_name}}\nlayout #{window_layout}'
+    # A pane sitting at a shell prompt has no command worth restarting.
+    tmux list-panes -t "$w" -F "pane #{pane_current_path}|#{?#{m/r:$SHELLS,#{pane_current_command}},,#{pane_current_command}}"
   done > "$DIR/$name"
   say "Saved layout '$name' ($(grep -c '^pane ' "$DIR/$name") panes)"
 }
 
-# Build one window from the collected wname / layout / panes[].
-build() {
-  [ "${#panes[@]}" -gt 0 ] || return 0
-  local w i path cmd ids last
+# Open one window from what load has collected in wname / layout / panes[], then
+# reset those for the next window.
+open_window() {
+  local i path cmd ids last
+  [ ${#panes[@]} -gt 0 ] || return 0
   for i in "${!panes[@]}"; do
     path=${panes[$i]%|*}
     [ -d "$path" ] || path=$HOME
     if [ "$i" -eq 0 ]; then
       last=$(tmux new-window -P -F '#{pane_id}' ${sess:+-t "$sess:"} ${wname:+-n "$wname"} -c "$path") || return
-      w=$(tmux display -p -t "$last" '#{window_id}')
     else
-      last=$(tmux split-window -d -P -F '#{pane_id}' -t "$last" -c "$path")   # after the newest pane, to keep the order
-      tmux select-layout -t "$w" tiled >/dev/null   # keep room for the next split
+      # Split after the newest pane to keep the order; re-tile to leave room for the next.
+      last=$(tmux split-window -d -P -F '#{pane_id}' -t "$last" -c "$path" \; select-layout -t "$last" tiled)
     fi
   done
-  [ -n "$layout" ] && tmux select-layout -t "$w" "$layout" >/dev/null 2>&1
-  mapfile -t ids < <(tmux list-panes -t "$w" -F '#{pane_id}')
+  [ -n "$layout" ] && tmux select-layout -t "$last" "$layout" >/dev/null 2>&1
+  mapfile -t ids < <(tmux list-panes -t "$last" -F '#{pane_id}')
   for i in "${!panes[@]}"; do
     cmd=${panes[$i]##*|}
     [ -n "$cmd" ] && tmux send-keys -t "${ids[$i]}" "$cmd" Enter
@@ -72,36 +72,34 @@ load() {
   [ -f "$DIR/$name" ] || { say "tmux-layout: no layout '$name'"; return; }
   while read -r kind rest; do
     case $kind in
-      window) build; wname=$rest ;;
+      window) open_window; wname=$rest ;;
       layout) layout=$rest ;;
       pane)   panes+=("$rest") ;;
     esac
   done < "$DIR/$name"
-  build
+  open_window
 }
 
 menu() {
-  local client=${1:-} sess=${2:-} f n=0 key args=()
+  local client=(${1:+-c "$1"}) sess=${2:-} f name items=()
   for f in "$DIR"/*; do
     [ -f "$f" ] || continue
-    n=$((n + 1)); key=''; [ "$n" -le 9 ] && key=$n
-    args+=("$(basename "$f")  ($(grep -c '^pane ' "$f") panes)" "$key" "run-shell \"'$0' load '$(basename "$f")' '$sess'\"")
+    name=${f##*/}
+    items+=("$name  ($(grep -c '^pane ' "$f") panes)" "$(next_key "${items[@]}")" "run-shell \"'$0' load '$name' '$sess'\"")
   done
-  if [ "$n" -eq 0 ]; then
-    tmux display-message ${client:+-c "$client"} "No saved layouts yet (prefix S saves this window)"
-    return
+  if [ ${#items[@]} -eq 0 ]; then
+    tmux display-message "${client[@]}" "No saved layouts yet (prefix S saves this window)"
+  else
+    tmux display-menu "${client[@]}" -T '#[align=centre] Layouts ' -x C -y C "${items[@]}"
   fi
-  tmux display-menu ${client:+-c "$client"} -T '#[align=centre] Layouts ' -x C -y C "${args[@]}"
 }
 
 cmd=${1:-list}
 [ $# -gt 0 ] && shift
 case $cmd in
-  save) save "$@" ;;
-  load) load "$@" ;;
-  menu) menu "$@" ;;
+  save|load|menu) "$cmd" "$@" ;;
   list) ls -1 "$DIR" ;;
   rm)   rm -f "$DIR/$(clean "${1:-}")" ;;
-  *)    echo "usage: tmux-layout {save <name> [window-id | --session [id]] | load <name> [session-id] | list | rm <name> | menu [client] [session-id]}" >&2 ;;
+  *)    echo "usage: tmux-layout {save <name>|--asked [window-id | --session [id]] | load <name> [session-id] | list | rm <name> | menu [client] [session-id]}" >&2 ;;
 esac
 exit 0
