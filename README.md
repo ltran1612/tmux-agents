@@ -17,6 +17,7 @@ Needs tmux 3.4 or newer and bash 4 or newer; the installer also needs `jq`.
 - Each window in the status bar shows a badge per agent inside it; the right side shows totals across all sessions.
 - `prefix a` opens a menu of all agents, most urgent first; press its number to jump there.
 - `prefix A` jumps straight to the next agent that needs you.
+- `prefix b` goes back to where you were before that jump, in any session; press it again to return to the agent.
 - When an agent starts waiting or finishes and you are not looking at its pane, you get a desktop notification and a message in tmux.
 - `tmux-agent list` prints the same table in a shell.
 
@@ -45,7 +46,7 @@ The prefix is `Ctrl-a`, and `Ctrl-b` works as a second one (press either twice t
 | 1..9, n, p | go to a window, next, previous |
 | \| , - , Enter | split right, split down, split whichever way leaves bigger panes |
 | c, z, x | new window, zoom, close pane |
-| a, A | all agents, next agent needing you |
+| a, A, b | all agents, next agent needing you, back to where you jumped from |
 | t | show or hide a second status line: every tmux session as a tab, each followed by its agents |
 | g | floating terminal |
 | S, O | save layout, open layout |

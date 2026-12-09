@@ -11,6 +11,7 @@
 #   tmux-agent list                                          plain-text table
 #   tmux-agent menu [client]                                 pick an agent to jump to
 #   tmux-agent next [client]                                 jump to the next agent needing you
+#   tmux-agent back [client]                                 return to where the last jump started
 set -u
 command -v tmux >/dev/null 2>&1 || exit 0
 
@@ -132,13 +133,32 @@ list() {
   done < <(agents_sorted)
 }
 
+# "back" returns to where a jump started. That pane is remembered per terminal,
+# in a global option named after the client.
+back_opt() { echo "@agent_back_${1//[^A-Za-z0-9]/_}"; }   # client
+
+# The pane a client is showing (any client's when none is named).
+current_pane() {
+  tmux list-clients -F '#{client_name}|#{pane_id}' 2>/dev/null |
+    awk -F'|' -v c="$1" 'c == "" || $1 == c { print $2; exit }'
+}
+
+# Take a client to a pane, remembering where it was.
+jump() { # client pane
+  local from; from=$(current_pane "$1")
+  [ -n "$from" ] && [ "$from" != "$2" ] && tmux set -g "$(back_opt "$1")" "$from"
+  tmux switch-client ${1:+-c "$1"} -t "$2"
+}
+
 menu() {
   local client=(${1:+-c "$1"}) id state name cmd loc title label items=()
+  local from remember; from=$(current_pane "${1:-}")
   refresh
   while IFS='|' read -r id state name cmd loc title; do
     title=${title:0:50}
+    remember=''; [ -n "$from" ] && [ "$from" != "$id" ] && remember="set -g $(back_opt "${1:-}") '$from' ;"
     printf -v label '%s %-8s %-9s %-12s %s' "$(badge "$state")" "$state" "$name" "$loc" "${title//#/##}"
-    items+=("$label" "$(next_key "${items[@]}")" "switch-client -t '$id'")
+    items+=("$label" "$(next_key "${items[@]}")" "$remember switch-client -t '$id'")
   done < <(agents_sorted)
   if [ ${#items[@]} -eq 0 ]; then
     tmux display-message "${client[@]}" "No agents running"
@@ -152,9 +172,20 @@ next() {
   refresh
   IFS='|' read -r id state rest < <(agents_sorted)   # the most urgent agent, if any
   if [ -n "${HEAD[${state:-idle}]:-}" ]; then
-    tmux switch-client "${client[@]}" -t "$id"
+    jump "${1:-}" "$id"
   else
     tmux display-message "${client[@]}" "No agent needs you"
+  fi
+}
+
+# Pressing it again returns to the agent, since going back is itself a jump.
+back() {
+  local client=(${1:+-c "$1"}) to
+  to=$(tmux show -gqv "$(back_opt "${1:-}")")
+  if [ -n "$to" ] && tmux display -p -t "$to" '' >/dev/null 2>&1; then
+    jump "${1:-}" "$to"
+  else
+    tmux display-message "${client[@]}" "Nowhere to go back to"
   fi
 }
 
@@ -163,7 +194,7 @@ cmd=${1:-list}
 case $cmd in
   set)                    set_state "$@" ;;
   notification|seen)      "$cmd" "$@" ;;
-  refresh|list|menu|next) tmux has-session 2>/dev/null && "$cmd" "$@" ;;   # the hooks above check as they go
-  *) echo "usage: tmux-agent {set <state> [name] | notification [name] | seen [pane] | refresh | list | menu [client] | next [client]}" >&2 ;;
+  refresh|list|menu|next|back) tmux has-session 2>/dev/null && "$cmd" "$@" ;;   # the hooks above check as they go
+  *) echo "usage: tmux-agent {set <state> [name] | notification [name] | seen [pane] | refresh | list | menu [client] | next [client] | back [client]}" >&2 ;;
 esac
 exit 0
