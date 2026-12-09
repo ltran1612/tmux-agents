@@ -35,7 +35,7 @@ Layouts are small text files in `~/.config/tmux-layouts`. Each `pane` line is `d
 
 ## Easier keys
 
-The prefix is `Ctrl-a` (press it twice to send a real Ctrl-a). Every shortcut is the prefix then one key:
+The prefix is `Ctrl-a`, and `Ctrl-b` works as a second one (press either twice to send the real key). Every shortcut is the prefix then one key:
 
 | Key | Action |
 |-----|--------|
@@ -52,6 +52,6 @@ The prefix is `Ctrl-a` (press it twice to send a real Ctrl-a). Every shortcut is
 | ? | key hints |
 | R | reload the config |
 
-Ctrl can stay held after the prefix for most lowercase letters and Enter (`keys.tmux.conf` lists them). Window numbers 1-9 work held too. It cannot for `a`, capitals or symbols.
+Ctrl can stay held after the prefix for most lowercase letters and Enter (`keys.tmux.conf` lists them). Window numbers 1-9 work held too. It cannot for `a`, `b`, capitals or symbols.
 
 Windows are numbered from 1. Every binding, and the `prefix ?` menu, is in `keys.tmux.conf`.
